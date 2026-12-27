@@ -258,16 +258,31 @@ for name, contents in json.load(sys.stdin).items():
         copy = self.settings.get("copy-selection", False)
         editor = self.request("winc/getEditor", {"text": copy}) or {}
         key, reference, selection = self.reference(context, editor)
-        terminal = self.terminals.get(key)
-        if terminal is None:
-            terminal = self.open_terminal(key)
-        else:
-            self.request("winc/showTerminal", {"id": terminal[0]})
+        terminals = (self.request("winc/listTerminals", {}) or {}).get("terminals", [])
+        preferred_ids = []
+        own_terminal = self.terminals.get(key)
+        if own_terminal is not None:
+            preferred_ids.append(own_terminal[0])
+        preferred_ids.extend(
+            item[0] for item in reversed(self.terminals.values())
+            if item[0] not in preferred_ids
+        )
+        target = select_pi_terminal(terminals, preferred_ids)
         if copy and selection["start"] != selection["end"]:
             text = editor["text"]
             start = editor_offset(text, selection["start"])
             end = editor_offset(text, selection["end"])
             copy_to_clipboard(text[start:end])
+        if target is not None:
+            self.request("winc/pasteTerminalText", {
+                "tab": target["tab"], "text": reference, "show": True,
+            })
+            return
+        terminal = self.terminals.get(key)
+        if terminal is None:
+            terminal = self.open_terminal(key)
+        else:
+            self.request("winc/showTerminal", {"id": terminal[0]})
         self.send_reference(key[0], terminal[1], reference)
 
     def run(self):
@@ -286,6 +301,34 @@ def editor_offset(text, point):
     for _ in range(point["line"] - 1):
         offset = text.index("\n", offset) + 1
     return offset + point["column"] - 1
+
+
+def is_pi_terminal(terminal):
+    if "id" in terminal:
+        return True
+    process = terminal.get("process")
+    if isinstance(process, str):
+        name = process.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+        if name in ("pi", "pi.exe"):
+            return True
+    title = terminal.get("title")
+    if isinstance(title, str):
+        return bool(re.match(r"^(?:pi|π)(?=$|[\s·:|\-])", title.strip(), re.IGNORECASE))
+    return False
+
+
+def select_pi_terminal(terminals, preferred_ids):
+    candidates = [terminal for terminal in terminals if is_pi_terminal(terminal)]
+    for terminal in candidates:
+        if terminal.get("active"):
+            return terminal
+    if len(candidates) == 1:
+        return candidates[0]
+    for preferred_id in preferred_ids:
+        for terminal in candidates:
+            if terminal.get("id") == preferred_id:
+                return terminal
+    return candidates[0] if candidates else None
 
 
 def wsl_command(host):

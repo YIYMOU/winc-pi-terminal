@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-12-27
+
+- Route references to the active Pi terminal, including manually opened terminals.
+- Prefer the active Pi terminal when several are open; create a dedicated terminal only when none is running.
+- Require Winc `0.4.0` or newer for the terminal listing and paste APIs.
+
 ## 0.3.0 - 2026-12-26
 
 - Add WSL workspace support on Windows.
